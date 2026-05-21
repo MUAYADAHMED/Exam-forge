@@ -1,0 +1,21 @@
+{
+  "name": "Exam Forge - نظام الاختبارات الذكي",
+  "short_name": "Exam Forge",
+  "description": "نظام اختبارات ذكي مع OMR وتصحيح آلي",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["education", "productivity"],
+  "lang": "ar",
+  "dir": "rtl"
+}

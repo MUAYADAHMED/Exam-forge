@@ -1,0 +1,802 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model QuestionBank {
+  id        String   @id @default(cuid())
+  name      String
+  subject   String
+  grade     String?
+  semester  String?  // "النصف الأول", "النصف الثاني"
+  examType  String?  // "شهري", "نصفي", "نهائي"
+  subjectId String?  // FK to SchoolSubject
+  createdBy String   @default("SYSTEM_USER")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  questions Question[]
+  exams     Exam[]
+
+  @@index([grade])
+  @@index([semester])
+}
+
+model Question {
+  id            String   @id @default(cuid())
+  bankId        String
+  bank          QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  type          String   // true_false, multiple_choice, essay
+  text          String
+  choices       String?  // JSON array for MC
+  correctAnswer String
+  rubric        String?  // Essay grading rubric (JSON)
+  maxScore      Float    @default(1)
+  topic         String?
+  difficulty    String?
+  orderIndex    Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([bankId])
+}
+
+model Exam {
+  id          String   @id @default(cuid())
+  title       String
+  bankId      String
+  bank        QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  modelsCount Int      @default(3)
+  tfCount     Int      @default(10)
+  mcCount     Int      @default(20)
+  essayCount  Int      @default(0)
+  essayMaxScore Float  @default(5)
+  schoolName  String   @default("مدرسة النور")
+  notes       String?
+  status      String   @default("draft")
+  createdBy   String   @default("SYSTEM_USER")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  models      ExamModel[]
+  grade       String?
+  semester    String?  // "النصف الأول", "النصف الثاني"
+  examType    String?  // "شهري", "نصفي", "نهائي"
+
+  @@index([bankId])
+}
+
+model ExamModel {
+  id          String   @id @default(cuid())
+  examId      String
+  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  name        String
+  modelNumber Int?
+  modelCode   String?
+  studentName String?
+  seatNumber  String?
+  qrData      String?
+  barcodeData String?
+  createdAt   DateTime @default(now())
+  questions   ExamQuestion[]
+  answerSheets AnswerSheet[]
+  results     Result[]
+
+  @@index([examId])
+}
+
+model ExamQuestion {
+  id             String   @id @default(cuid())
+  modelId        String
+  model          ExamModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  examId         String
+  questionText   String
+  type           String   // true_false, multiple_choice, essay
+  choices        String?
+  correctAnswer  String
+  rubric         String?  // Essay rubric
+  maxScore       Float    @default(1)
+  topic          String?
+  difficulty     String?
+  questionOrder  Int
+  createdAt      DateTime @default(now())
+
+  @@index([modelId])
+}
+
+model Student {
+  id             String      @id @default(cuid())
+  name           String
+  studentId      String?     @unique
+  grade          String?
+  classRoom      String?
+  classSectionId String?
+  classSection   ClassSection? @relation(fields: [classSectionId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  results        Result[]
+  parents        ParentStudent[]
+
+  @@index([studentId])
+  @@index([classSectionId])
+}
+
+model AnswerSheet {
+  id                String     @id @default(cuid())
+  examId            String
+  modelId           String
+  model             ExamModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  studentName       String?
+  status            String     @default("pending")
+  imageUrl          String?
+  imagePath         String?
+  detectedModelCode String?
+  essayAnswers      String?    // JSON: { "questionOrder": "answer text", ... }
+  essayScores       String?    // JSON: { "questionOrder": score, ... }
+  createdAt         DateTime   @default(now())
+  results           Result[]
+
+  @@index([modelId])
+  @@index([examId])
+}
+
+model Result {
+  id             String      @id @default(cuid())
+  sheetId        String
+  sheet          AnswerSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  modelId        String?
+  model          ExamModel?  @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  studentId      String?
+  student        Student?    @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  studentName    String?
+  totalScore     Float
+  maxScore       Float
+  percentage     Float?
+  aiAnalysis     String?
+  answers        String?     // JSON
+  correctAnswers Int?
+  wrongAnswers   Int?
+  unanswered     Int?
+  essayTotal     Float?      // Total essay score
+  essayMax       Float?      // Max possible essay score
+  gradeLabel     String?     // e.g., "ممتاز", "جيد جداً"
+  createdAt      DateTime    @default(now())
+
+  @@index([sheetId])
+  @@index([modelId])
+}
+
+model User {
+  id                String   @id @default(cuid())
+  username          String   @unique
+  password          String   // hashed
+  displayName       String
+  role              String   @default("teacher") // admin, teacher, parent, student
+  email             String?
+  isActive          Boolean  @default(true)
+  mustChangePassword Boolean @default(false) // Force password change on first login
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([username])
+}
+
+model SchoolSettings {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  value         String
+  updatedAt     DateTime @updatedAt
+
+  @@index([key])
+}
+
+model AiConversation {
+  id            String   @id @default(cuid())
+  userId        String?
+  role          String   @default("user") // user, assistant
+  content       String
+  context       String?  // JSON: metadata about the conversation context
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ===== BASE MODELS =====
+
+// Grading Scale - configurable per school
+model GradingScale {
+  id          String   @id @default(cuid())
+  minScore    Float
+  maxScore    Float
+  gradeLabel  String   // "ممتاز", "جيد جداً", "جيد", "مقبول", "راسب"
+  gradeEn     String?  // "Excellent", "Very Good", etc.
+  color       String?  // hex color for UI
+  passMark    Boolean  @default(true) // false = failing grade
+  orderIndex  Int      @default(0)
+}
+
+// Class Sections - e.g., "7أ", "7ب", "8أ", "10علمي"
+model ClassSection {
+  id          String    @id @default(cuid())
+  name        String    // "أ", "ب", "ج" or "علمي", "أدبي"
+  grade       String    // "الصف السابع", "الصف الثامن", etc.
+  sectionType String?   // track type for secondary: "علمي", "أدبي"
+  capacity    Int?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  students    Student[]
+
+  @@index([grade])
+}
+
+// School Subjects (fixed by ministry, seed data)
+model SchoolSubject {
+  id             String                @id @default(cuid())
+  name           String                // "الرياضيات"
+  nameEn         String?               // "Mathematics"
+  grades         String                // JSON array: ["الصف السابع","الصف الثامن"]
+  isCore         Boolean               @default(true)
+  orderIndex     Int                   @default(0)
+  parentId       String?
+  parent         SchoolSubject?        @relation("SubjectHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       SchoolSubject[]       @relation("SubjectHierarchy")
+  hasSubSubjects Boolean               @default(false)
+  topics         CurriculumTopic[]
+  materials      SupplementaryMaterial[]
+  curricula      SubjectCurriculum[]  @relation("SubjectCurriculum")
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+}
+
+// Curriculum Topics (fixed by ministry)
+model CurriculumTopic {
+  id           String        @id @default(cuid())
+  subjectId    String
+  subject      SchoolSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  grade        String        // "الصف السابع"
+  unit         String?       // Unit/Chapter name
+  title        String        // Topic title
+  description  String?       // Brief description
+  orderIndex   Int           @default(0)
+  createdAt    DateTime      @default(now())
+
+  @@index([subjectId])
+  @@index([grade])
+}
+
+// Subject Curriculum PDF - uploaded per subject+grade
+model SubjectCurriculum {
+  id          String   @id @default(cuid())
+  subjectId   String
+  subject     SchoolSubject @relation("SubjectCurriculum", fields: [subjectId], references: [id], onDelete: Cascade)
+  grade       String        // "الصف السابع"
+  title       String        // e.g. "منهج الرياضيات - الصف الثامن"
+  description String?
+  pdfUrl      String        // path to uploaded PDF
+  pdfFileName String        // original file name
+  fileSize    Int?          // file size in bytes
+  uploadedBy  String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([subjectId, grade])
+  @@index([subjectId])
+  @@index([grade])
+}
+
+// Supplementary Materials (teacher uploads)
+model SupplementaryMaterial {
+  id          String   @id @default(cuid())
+  subjectId   String?
+  subject     SchoolSubject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  grade       String?
+  title       String
+  description String?
+  fileUrl     String?  // path to uploaded file
+  fileName    String?
+  fileType    String?  // "pdf", "docx", "txt"
+  content     String?  // extracted text content for AI
+  uploadedBy  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([subjectId])
+  @@index([grade])
+}
+
+// Notifications - real notification system
+model Notification {
+  id        String   @id @default(cuid())
+  type      String   // "info", "success", "warning", "error"
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  actionUrl String?  // optional link
+  createdAt DateTime @default(now())
+  userId    String?  // null = broadcast to all
+  
+  @@index([read])
+  @@index([createdAt])
+}
+
+// Audit Log - tracks all important operations
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  userName  String?
+  action    String   // "create", "update", "delete", "login", "export", "import", etc.
+  entity    String   // "student", "exam", "question", etc.
+  entityId  String?
+  details   String?  // JSON with change details
+  ipAddress String?
+  createdAt DateTime @default(now())
+  
+  @@index([action])
+  @@index([entity])
+  @@index([createdAt])
+}
+
+// ══════════════════════════════════════════════════════════════
+// ERP MODULES
+// ══════════════════════════════════════════════════════════════
+
+// Teacher - معلمي المدرسة
+model Teacher {
+  id          String   @id @default(cuid())
+  name        String
+  phone       String?
+  email       String?
+  subjectIds  String?  // JSON array of subject names they teach
+  grades      String?  // JSON array of grades they teach
+  sectionIds  String?  // JSON array of ClassSection IDs
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  attendance  Attendance[]
+
+  @@index([isActive])
+}
+
+// Attendance - الحضور والغياب
+model Attendance {
+  id          String   @id @default(cuid())
+  studentId   String?
+  studentName String?
+  grade       String?
+  section     String?
+  date        String   // YYYY-MM-DD
+  status      String   @default("present") // present, absent, late, excused
+  teacherId   String?
+  teacher     Teacher?  @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([studentId])
+  @@index([date])
+  @@index([grade])
+  @@index([status])
+}
+
+// StudentGrade - سجل الدرجات الدورية
+model StudentGrade {
+  id          String   @id @default(cuid())
+  studentId   String?
+  studentName String?
+  grade       String?
+  section     String?
+  subject     String?
+  semester    String?  // "النصف الأول", "النصف الثاني"
+  examType    String?  // "شهري", "نصفي", "نهائي", "واجب", "نشاط"
+  score       Float
+  maxScore    Float
+  percentage  Float?
+  gradeLabel  String?  // ممتاز, جيد جداً, etc.
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([grade])
+  @@index([subject])
+  @@index([semester])
+}
+
+// AcademicEvent - التقويم الأكاديمي
+model AcademicEvent {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  startDate   String   // YYYY-MM-DD
+  endDate     String?
+  type        String   @default("event") // event, holiday, exam, meeting, deadline
+  grade       String?  // null = all grades
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([startDate])
+  @@index([grade])
+}
+
+// Announcement - الإعلانات
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  type        String   @default("info") // info, important, urgent
+  grade       String?  // null = all
+  createdBy   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([isActive])
+  @@index([createdAt])
+}
+
+// FeePayment - الرسوم الدراسية
+model FeePayment {
+  id            String   @id @default(cuid())
+  studentId     String?
+  studentName   String?
+  grade         String?
+  amount        Float
+  paidAmount    Float    @default(0)
+  status        String   @default("pending") // pending, partial, paid
+  semester      String?  // "النصف الأول", "النصف الثاني"
+  paymentDate   String?  // YYYY-MM-DD
+  paymentMethod String?  // cash, bank, transfer
+  receiptNumber String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+  @@index([semester])
+  @@index([grade])
+}
+
+// ══════════════════════════════════════════════════════════════
+// ERP EXTENDED MODULES
+// ══════════════════════════════════════════════════════════════
+
+// ===== 📊 ADVANCED REPORTS =====
+model SavedReport {
+  id          String   @id @default(cuid())
+  title       String
+  type        String   // "academic", "financial", "administrative", "attendance", "performance"
+  category    String?  // "monthly", "semester", "annual", "custom"
+  parameters  String?  // JSON: report filters/config
+  description String?
+  grade       String?
+  semester    String?
+  dateFrom    String?  // YYYY-MM-DD
+  dateTo      String?  // YYYY-MM-DD
+  generatedBy String?
+  data        String?  // JSON: cached report data
+  pdfUrl      String?  // path to generated PDF
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ===== 💰 FINANCIAL SYSTEM =====
+model Expense {
+  id            String   @id @default(cuid())
+  category      String   @default("general") // "salaries", "maintenance", "supplies", "utilities", "general", "other"
+  title         String
+  description   String?
+  amount        Float
+  date          String   // YYYY-MM-DD
+  paymentMethod String?  // "cash", "bank_transfer", "check"
+  receiptNumber String?
+  receiptUrl    String?
+  approvedBy    String?
+  paidBy        String?
+  status        String   @default("pending") // "pending", "approved", "paid", "cancelled"
+  notes         String?
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([category])
+  @@index([status])
+  @@index([date])
+}
+
+model Income {
+  id            String   @id @default(cuid())
+  category      String   @default("tuition") // "tuition", "donations", "government_funding", "other"
+  title         String
+  description   String?
+  amount        Float
+  date          String   // YYYY-MM-DD
+  paymentMethod String?  // "cash", "bank_transfer", "check"
+  receiptNumber String?
+  receiptUrl    String?
+  receivedFrom  String?
+  receivedBy    String?
+  status        String   @default("expected") // "expected", "received", "cancelled"
+  notes         String?
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([category])
+  @@index([status])
+  @@index([date])
+}
+
+model Budget {
+  id          String   @id @default(cuid())
+  title       String
+  fiscalYear  String   // "2024-2025"
+  category    String   @default("general") // "salaries", "maintenance", "supplies", "general", etc.
+  allocated   Float
+  spent       Float    @default(0)
+  remaining   Float    @default(0)
+  period      String?  // "Q1", "Q2", "Q3", "Q4", "annual"
+  description String?
+  notes       String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([fiscalYear])
+  @@index([category])
+}
+
+model SalaryPayment {
+  id          String   @id @default(cuid())
+  teacherId   String?
+  teacherName String
+  baseSalary  Float
+  allowances  Float    @default(0)
+  deductions  Float    @default(0)
+  netSalary   Float
+  month       String   // "2024-01"
+  status      String   @default("pending") // "pending", "paid", "cancelled"
+  paymentDate String?
+  paymentMethod String?
+  receiptNumber String?
+  notes       String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([teacherId])
+  @@index([month])
+  @@index([status])
+}
+
+// ===== 🎒 PARENT PORTAL =====
+model Parent {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String?  @unique
+  email         String?
+  password      String?  // hashed - for portal login
+  relationType  String   @default("father") // "father", "mother", "guardian"
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  children      ParentStudent[]
+
+  @@index([phone])
+}
+
+model ParentStudent {
+  id        String   @id @default(cuid())
+  parentId  String
+  parent    Parent   @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  isPrimary Boolean  @default(false) // primary contact
+  createdAt DateTime @default(now())
+
+  @@unique([parentId, studentId])
+  @@index([parentId])
+  @@index([studentId])
+}
+
+// ===== 📱 MESSAGING SYSTEM =====
+model Message {
+  id            String   @id @default(cuid())
+  senderId      String?
+  senderName    String
+  senderRole    String?  // "admin", "teacher", "parent", "system"
+  recipientType String   @default("all") // "all", "grade", "section", "individual", "parents", "teachers"
+  recipientId   String?  // specific user/grade/section ID
+  recipientName String?  // display name for recipient context
+  subject       String
+  content       String
+  type          String   @default("info") // "info", "urgent", "homework", "event", "alert"
+  priority      String   @default("normal") // "normal", "important", "urgent"
+  channels      String   @default("[\"in_app\"]") // JSON: ["in_app", "sms", "email", "whatsapp"]
+  isRead        Boolean  @default(false)
+  readBy        String?  // JSON array of user IDs who read the message
+  readAt        DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([senderId])
+  @@index([recipientType])
+  @@index([recipientId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// ===== 📋 SCHOOL RESOURCES =====
+model Resource {
+  id            String   @id @default(cuid())
+  name          String
+  type          String   // "classroom", "lab", "library", "equipment", "vehicle", "sports"
+  location      String?
+  capacity      Int?
+  status        String   @default("available") // "available", "occupied", "maintenance", "unavailable"
+  description   String?
+  imageUrl      String?
+  schedule      String?  // JSON: weekly schedule
+  cost          Float?
+  purchaseDate  String?
+  isActive      Boolean  @default(true)
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  bookings      ResourceBooking[]
+
+  @@index([type])
+  @@index([status])
+  @@index([isActive])
+}
+
+model ResourceBooking {
+  id          String   @id @default(cuid())
+  resourceId  String
+  resource    Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  bookedBy    String   // user ID
+  bookerName  String
+  purpose     String?
+  date        String   // YYYY-MM-DD
+  startTime   String   // HH:mm
+  endTime     String   // HH:mm
+  status      String   @default("confirmed") // "confirmed", "cancelled"
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([resourceId])
+  @@index([date])
+  @@index([bookedBy])
+  @@index([status])
+}
+
+// ===== 📝 HOMEWORK SYSTEM =====
+model Homework {
+  id          String   @id @default(cuid())
+  title       String
+  subject     String?
+  grade       String?
+  section     String?
+  sectionId   String?
+  teacherId   String?
+  teacherName String?
+  description String?
+  dueDate     String?  // YYYY-MM-DD
+  type        String   @default("homework") // "homework", "project", "assignment", "reading"
+  attachments String?  // JSON: array of file URLs
+  maxScore    Float    @default(100)
+  status      String   @default("active") // "active", "closed", "graded"
+  notes       String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  submissions HomeworkSubmission[]
+
+  @@index([subject])
+  @@index([grade])
+  @@index([dueDate])
+  @@index([status])
+}
+
+model HomeworkSubmission {
+  id          String   @id @default(cuid())
+  homeworkId  String
+  homework    Homework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  studentId   String?
+  studentName String?
+  content     String?  // student's answer text
+  fileUrl     String?  // uploaded file URL
+  fileName    String?  // original file name
+  attachments String?  // JSON: array of file URLs
+  score       Float?
+  maxScore    Float?
+  feedback    String?
+  status      String   @default("submitted") // "submitted", "late", "graded", "missing"
+  submittedAt DateTime @default(now())
+  gradedAt    DateTime?
+  gradedBy    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([homeworkId])
+  @@index([studentId])
+  @@index([status])
+}
+
+// ===== 📈 CERTIFICATES & TRANSCRIPTS =====
+model CertificateTemplate {
+  id          String   @id @default(cuid())
+  name        String   // "شهادة نهاية العام", "كشف درجات", "شهادة تقدير"
+  type        String   @default("appreciation") // "certificate", "transcript", "appreciation", "transfer", "graduation", "other"
+  description String?
+  config      String   // JSON: template configuration
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([isActive])
+}
+
+model Certificate {
+  id            String   @id @default(cuid())
+  studentId     String?  // FK to Student
+  studentName   String
+  templateId    String?  // FK to CertificateTemplate
+  certificateType String @default("appreciation") // "completion", "transcript", "appreciation", "transfer", "graduation", "other"
+  academicYear  String?
+  semester      String?
+  grade         String?
+  subjects      String?  // JSON array: [{ subject, score, maxScore, gradeLabel }]
+  schoolName    String   @default("مدرسة النور")
+  data          String?  // JSON: certificate-specific data
+  pdfUrl        String?  // generated PDF path
+  issueDate     String?  // YYYY-MM-DD
+  certificateNumber String?
+  issuedBy      String?
+  status        String   @default("active") // "active", "revoked", "draft"
+  notes         String?
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([templateId])
+  @@index([certificateType])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ===== 🔄 CLOUD BACKUP =====
+model BackupRecord {
+  id          String   @id @default(cuid())
+  type        String   @default("manual") // "auto", "manual", "scheduled"
+  status      String   @default("completed") // "pending", "running", "completed", "failed"
+  size        Int?     // bytes
+  fileSize    Int      @default(0)
+  tables      String?  // JSON: { "tableName": count, ... }
+  recordCount Int      @default(0)
+  fileUrl     String?  // path to backup file
+  description String?
+  error       String?
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
+  @@index([type])
+  @@index([status])
+  @@index([startedAt])
+  @@index([createdAt])
+}
